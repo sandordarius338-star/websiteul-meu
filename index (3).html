@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Gorila din jungla</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#173b2c;color:#fff6d8;font-family:system-ui,sans-serif;touch-action:none}
+canvas{display:block}
+#cam{position:fixed;right:8px;top:8px;width:110px;border-radius:10px;transform:scaleX(-1)}
+#info{position:fixed;left:8px;top:8px;background:#173b2ccc;padding:6px 10px;border-radius:10px;font-size:14px}
+#start{position:fixed;inset:0;background:#173b2c;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;overflow:auto}
+button{font:700 20px system-ui;background:#ffd23f;color:#173b2c;border:0;border-radius:14px;padding:14px 30px}
+p{max-width:32em;line-height:1.4}
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted></video>
+<div id="info">🍌 0</div>
+<div id="start">
+<h1>🦍 Gorila din junglă</h1>
+<p>Ține telefonul pe orizontală într-o mână și mișcă-l ca să te uiți în jur. Cealaltă mână o ții în fața camerei frontale.</p>
+<p><b>Pumn = te prinzi</b> (când mâna e verde). Trage mâna spre tine ca să mergi înainte, în jos ca să urci, lateral ca să te rotești. Dă drumul în timp ce tragi ca să sari.</p>
+<button id="go">Pornește camera</button>
+<p id="msg"></p>
+</div>
+<script type="module">
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+const V="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+const $=id=>document.getElementById(id);
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x8fd3ee);
+scene.fog=new THREE.Fog(0x8fd3ee,25,70);
+const camera=new THREE.PerspectiveCamera(75,1,.05,120);
+camera.rotation.order="YXZ";
+const R=new THREE.WebGLRenderer({antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,1.5));
+document.body.prepend(R.domElement);
+function resize(){R.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()}
+addEventListener("resize",resize);resize();
+scene.add(new THREE.HemisphereLight(0xffffff,0x446633,2.2),camera);
+
+const mat=c=>new THREE.MeshLambertMaterial({color:c,flatShading:true});
+function add(geo,c,x,y,z){const m=new THREE.Mesh(geo,mat(c));m.position.set(x,y,z);scene.add(m);return m}
+const ground=add(new THREE.CircleGeometry(48,40),0x5a9e3f,0,0,0);ground.rotation.x=-Math.PI/2;
+const pond=add(new THREE.CircleGeometry(6,24),0x2f8fc4,-14,.02,6);pond.rotation.x=-Math.PI/2;
+
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const trunks=[],boxes=[],bananas=[];
+function box(x,y,z,w,h,d,c){add(new THREE.BoxGeometry(w,h,d),c,x,y,z);boxes.push({x,y,z,w:w/2,h:h/2,d:d/2})}
+function tree(x,z,r,h){
+ add(new THREE.CylinderGeometry(r*.8,r,h,8),0x7a4b29,x,h/2,z);trunks.push({x,z,r,h});
+ add(new THREE.IcosahedronGeometry(1.3+rnd(),0),rnd()>.5?0x2e7d46:0x3f9b4f,x,h+1,z);
+}
+function banana(x,y,z){const b=add(new THREE.TorusGeometry(.25,.09,6,10,2.2),0xffd23f,x,y,z);bananas.push(b)}
+tree(0,-3,.35,5);tree(2.5,-6,.4,6);
+for(let i=0;i<60;i++){const a=rnd()*6.283,d=7+rnd()*38,x=Math.cos(a)*d,z=Math.sin(a)*d;
+ tree(x,z,.25+rnd()*.3,3+rnd()*5);if(i%4==0)banana(x+1,.9+rnd()*2,z)}
+// căsuță în copac
+tree(-5,-9,.6,7);box(-5,3,-7.5,3,.3,3,0xb07a45);box(-5,4,-8.8,1.6,1.6,.2,0x9a6436);banana(-5,4,-7);
+// stânci în trepte și buștean
+for(let i=0;i<5;i++){box(8+i*1.8,(i+1)*.4,-4-i,1.6,(i+1)*.8,1.6,0x8b9199)}
+banana(15.2,5,-8);box(-3,.3,4,5,.6,.7,0x7a4b29);banana(0,1,-5);
+for(let i=0;i<150;i++){const a=rnd()*6.283,d=3+rnd()*42;add(new THREE.ConeGeometry(.15,.4+rnd()*.4,5),i%9?0x3f8a34:0xe8557a,Math.cos(a)*d,.2,Math.sin(a)*d)}
+
+const hands=[0,1].map(i=>{
+ const g=new THREE.Group();
+ const palm=new THREE.Mesh(new THREE.BoxGeometry(.2,.2,.12),mat(0x4a3b35));g.add(palm);
+ const part=(parent,y,len)=>{const p=new THREE.Group();p.position.y=y;parent.add(p);const m=new THREE.Mesh(new THREE.BoxGeometry(.042,len,.05),palm.material);m.position.y=len/2;p.add(m);return p};
+ const fingers=[0,1,2,3].map(f=>{const base=part(g,.1,.075);base.position.x=-.075+f*.05;return[base,part(base,.075,.065)]});
+ const side=i?-1:1,thumb=part(g,-.04,.11);thumb.position.x=side*.11;
+ camera.add(g);g.visible=false;
+ return{g,fingers,thumb,side,curl:[0,0,0,0,0],m:palm.material,p:new THREE.Vector3(),prev:null,fist:false,grab:false,seen:0};
+});
+
+const pos=new THREE.Vector3(0,1.5,2),vel=new THREE.Vector3();let yaw=0,score=0;
+let tracker,lastVideo=-1,device=null,startAlpha=null;
+const qScreen=new THREE.Quaternion(),qBack=new THREE.Quaternion(-Math.SQRT1_2,0,0,Math.SQRT1_2),eu=new THREE.Euler(),zAxis=new THREE.Vector3(0,0,1);
+let px=null;
+addEventListener("pointerdown",e=>px=e.clientX);
+addEventListener("pointerup",()=>px=null);
+addEventListener("pointermove",e=>{if(px!=null&&!device){yaw+=(e.clientX-px)*.006;px=e.clientX}});
+function onTilt(e){if(e.alpha==null)return;device=e;if(startAlpha==null)startAlpha=e.alpha}
+function look(){
+ if(!device){camera.rotation.set(0,yaw,0);return}
+ const k=Math.PI/180,o=(screen.orientation?screen.orientation.angle:window.orientation||0)*k;
+ eu.set(device.beta*k,(device.alpha-startAlpha)*k,-device.gamma*k,"YXZ");
+ const q=new THREE.Quaternion().setFromEuler(eu).multiply(qBack).multiply(qScreen.setFromAxisAngle(zAxis,-o));
+ camera.quaternion.setFromAxisAngle(camera.up,yaw).multiply(q);
+}
+const video=$("cam");
+
+$("go").onclick=async()=>{
+ $("go").disabled=true;$("msg").textContent="Se încarcă… (prima dată durează mai mult)";
+ try{
+  if(window.DeviceOrientationEvent?.requestPermission)await DeviceOrientationEvent.requestPermission().catch(()=>{});
+  addEventListener("deviceorientation",onTilt);
+  const cam=f=>navigator.mediaDevices.getUserMedia({video:{facingMode:f,width:640,height:480}});
+  video.srcObject=await cam({exact:"user"}).catch(()=>cam("user"));
+  await video.play();
+  const {FilesetResolver,HandLandmarker}=await import(V+"/vision_bundle.mjs");
+  tracker=await HandLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(V+"/wasm"),{
+   baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",delegate:"GPU"},
+   runningMode:"VIDEO",numHands:2});
+  $("start").style.display="none";
+ }catch(e){$("msg").textContent="Nu a pornit: "+e.message+". Deschide pagina prin https și permite camera.";$("go").disabled=false}
+};
+
+function track(now){
+ if(!tracker||video.currentTime===lastVideo)return;
+ lastVideo=video.currentTime;
+ const res=tracker.detectForVideo(video,now),asp=video.videoWidth/video.videoHeight;
+ const list=res.landmarks.map(l=>l.map(q=>({x:(1-q.x)*asp,y:q.y}))).sort((a,b)=>a[9].x-b[9].x);
+ const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+ const seen=[];
+ for(const l of list){
+  const i=list.length==2?seen.length:(l[9].x<asp/2?0:1),h=hands[i];seen.push(i);
+  const s=dist(l[0],l[9]),reach=.55+THREE.MathUtils.clamp((s-.1)/.2,0,1)*.7;
+  const t=new THREE.Vector3(THREE.MathUtils.clamp((l[9].x/asp-.5)*1.7,-.75,.75),THREE.MathUtils.clamp((.5-l[9].y)*2,-.9,.7),-reach);
+  if(now-h.seen>250){h.p.copy(t);h.prev=null}else h.p.lerp(t,.5);
+  h.seen=now;
+  const n=[8,12,16,20].filter(k=>dist(l[k],l[0])<dist(l[k-2],l[0])*1.05).length;
+  h.fist=n>=3;
+  const curl=v=>THREE.MathUtils.clamp(v,0,1);
+  h.curl=[5,9,13,17].map(k=>curl((1.85-dist(l[k+3],l[0])/dist(l[k],l[0]))/.85));
+  h.curl.push(curl((1.4-dist(l[4],l[17])/s)/.7));
+ }
+}
+
+function touching(w){
+ if(w.y<.95)return true;
+ if(trunks.some(t=>w.y<t.h+1&&Math.hypot(w.x-t.x,w.z-t.z)<t.r+.6))return true;
+ return boxes.some(b=>Math.abs(w.x-b.x)<b.w+.45&&Math.abs(w.y-b.y)<b.h+.45&&Math.abs(w.z-b.z)<b.d+.45);
+}
+
+const body=new THREE.Group();scene.add(body);
+const part=(geo,c,y,z)=>{const m=new THREE.Mesh(geo,mat(c));m.position.set(0,y,z);body.add(m);return m};
+part(new THREE.CylinderGeometry(.27,.2,.55,8),0x4a3b35,-.72,.18);
+part(new THREE.CylinderGeometry(.17,.14,.35,8),0x8a6f60,-.72,.06);
+const arms=hands.map(()=>add(new THREE.CylinderGeometry(.075,.095,1,6),0x4a3b35,0,0,0));
+const yUp=new THREE.Vector3(0,1,0);
+function drawBody(heading){
+ body.position.copy(pos);body.rotation.y=heading;body.updateMatrixWorld();camera.updateMatrixWorld();
+ hands.forEach((h,i)=>{
+  arms[i].visible=h.g.visible;if(!h.g.visible)return;
+  const a=body.localToWorld(new THREE.Vector3(i?.3:-.3,-.52,.15)),d=h.g.getWorldPosition(new THREE.Vector3()).sub(a);
+  arms[i].position.copy(a).addScaledVector(d,.5);arms[i].scale.y=d.length();
+  arms[i].quaternion.setFromUnitVectors(yUp,d.normalize());
+ });
+}
+
+let last=performance.now();
+R.setAnimationLoop(now=>{
+ const dt=Math.min((now-last)/1000,.05)||.016;last=now;
+ track(now);
+ look();
+ const heading=new THREE.Euler().setFromQuaternion(camera.quaternion,"YXZ").y;
+ const move=new THREE.Vector3();let count=0,turn=0;
+ for(const h of hands){
+  const vis=now-h.seen<300;h.g.visible=vis;
+  if(!vis){h.grab=false;h.prev=null;continue}
+  h.g.position.copy(h.p);
+  const can=touching(h.p.clone().applyQuaternion(camera.quaternion).add(pos));
+  h.grab=h.fist&&(h.grab||can);
+  h.fingers.forEach(([a,b],k)=>{
+   const x=h.side>0?3-k:k,c=h.curl[x];
+   a.rotation.x+=(-c*1.5-a.rotation.x)*.5;b.rotation.x+=(-c*1.7-b.rotation.x)*.5;
+  });
+  h.thumb.rotation.z+=(-h.side*(.9-h.curl[4]*2)-h.thumb.rotation.z)*.5;
+  h.m.color.set(h.grab?0xffd23f:can?0x55d66b:0x4a3b35);
+  if(h.grab&&h.prev){
+   const d=h.p.clone().sub(h.prev);
+   turn+=d.x*1.1;
+   move.add(new THREE.Vector3(0,-d.y*2.4,d.z*7).applyAxisAngle(camera.up,heading));count++;
+  }
+  h.prev=h.p.clone();
+ }
+ if(hands.some(h=>h.grab)){
+  if(count){move.divideScalar(count);yaw+=turn/count;pos.add(move);vel.lerp(move.divideScalar(dt).multiplyScalar(1.2),.3)}
+  else vel.set(0,0,0);
+ }else{
+  vel.y-=7*dt;vel.clampLength(0,9);pos.addScaledVector(vel,dt);
+ }
+ // coliziuni
+ let onTop=1.5;
+ for(const b of boxes){
+  if(Math.abs(pos.x-b.x)<b.w+.2&&Math.abs(pos.z-b.z)<b.d+.2){
+   const top=b.y+b.h+1.1;if(pos.y>top-.5)onTop=Math.max(onTop,top);
+  }
+ }
+ if(pos.y<onTop){pos.y=onTop;vel.y=Math.max(0,vel.y);vel.x*=.85;vel.z*=.85}
+ for(const t of trunks){
+  const dx=pos.x-t.x,dz=pos.z-t.z,d=Math.hypot(dx,dz),m=t.r+.3;
+  if(d<m&&d>0&&pos.y<t.h+1){pos.x=t.x+dx/d*m;pos.z=t.z+dz/d*m}
+ }
+ const d=Math.hypot(pos.x,pos.z);if(d>46){pos.x*=46/d;pos.z*=46/d}
+ for(const b of bananas){
+  b.rotation.y+=dt*2;
+  if(b.visible&&b.position.distanceTo(pos)<1.4){b.visible=false;score++}
+ }
+ $("info").textContent=`🍌 ${score}/${bananas.length} | senzor: ${device?"DA":"NU"}`+(score==bananas.length?" Ai câștigat!":"");
+ camera.position.copy(pos);
+ drawBody(new THREE.Euler().setFromQuaternion(camera.quaternion,"YXZ").y);
+ R.render(scene,camera);
+});
+</script>
+</body>
+</html>
