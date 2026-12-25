@@ -161,31 +161,49 @@ function drawBody(heading){
 }
 
 // maimute NPC (ragdoll verlet)
-const monkeys=[],REST=[[0,1.05],[0,.77],[0,.45],[-.38,.55],[.38,.55],[-.18,.08],[.18,.08]];
-const LINKS=[[0,1],[1,2],[0,2],[1,3],[1,4],[2,5],[2,6]];
+const monkeys=[],chips=[];
+// cap, piept, bazin, 2 maini, 2 coate
+const REST=[[0,.95],[0,.62],[0,.35],[-.48,.14],[.48,.14],[-.38,.42],[.38,.42]];
+const RAD=[.2,.27,.18,.14,.14,.09,.09];
+const LINKS=[[0,1,.11],[1,2,.2],[1,5,.09],[5,3,.085],[1,6,.09],[6,4,.085]];
+const FUR=[0x4b5d8a,0x6b4a7a,0x3f6f5a,0x8a5a3a,0x55555f];
 const V3=(x,y,z)=>new THREE.Vector3(x,y,z),UP=V3(0,1,0);
 const cyl=(c,r)=>add(new THREE.CylinderGeometry(r,r,1,6),c,0,0,0);
 function stretch(m,a,b){const d=b.clone().sub(a),l=d.length();m.position.copy(a).addScaledVector(d,.5);m.scale.y=l;if(l)m.quaternion.setFromUnitVectors(UP,d.divideScalar(l))}
 function makeMonkey(x,z){
- const m={x,z,parts:[],links:[],arms:{}};
- const ball=(r,c)=>add(new THREE.SphereGeometry(r,8,6),c,0,0,0);
- m.mesh=REST.map((_,i)=>ball([.19,.17,.14,.08,.08,.08,.08][i],0x8b5a2b));
+ const m={x,z,fur:FUR[monkeys.length],parts:[],links:[],arms:{},spots:[]};
+ const ball=(r,c)=>add(new THREE.SphereGeometry(r,10,8),c,0,0,0);
+ m.mesh=REST.map((_,i)=>ball(RAD[i],m.fur));
  const face=(r,c,px,py,pz)=>{const f=new THREE.Mesh(new THREE.SphereGeometry(r,8,6),mat(c));f.position.set(px,py,pz);m.mesh[0].add(f)};
- face(.11,0xe8c39e,0,-.04,.12);face(.03,0x111111,-.06,.05,.17);face(.03,0x111111,.06,.05,.17);
- face(.07,0x8b5a2b,-.19,.02,0);face(.07,0x8b5a2b,.19,.02,0);
- LINKS.forEach(([a,b])=>m.links.push({a,b,len:Math.hypot(REST[a][0]-REST[b][0],REST[a][1]-REST[b][1]),mesh:cyl(0x8b5a2b,.055),on:true}));
+ face(.12,0xd9b99b,0,-.05,.12);face(.045,0xffffff,-.07,.06,.17);face(.045,0xffffff,.07,.06,.17);
+ face(.022,0x111111,-.07,.06,.21);face(.022,0x111111,.07,.06,.21);
+ face(.07,m.fur,-.19,.08,0);face(.07,m.fur,.19,.08,0);
+ LINKS.forEach(([a,b,w])=>m.links.push({a,b,len:Math.hypot(REST[a][0]-REST[b][0],REST[a][1]-REST[b][1]),mesh:cyl(m.fur,w)}));
  monkeys.push(m);reset(m);
 }
 function reset(m){
  m.idle=true;
- m.parts.length=REST.length;
  REST.forEach(([x,y],i)=>{const p=V3(m.x+x,y,m.z);m.parts[i]={p,o:p.clone(),held:false}});
- for(const l of m.links){l.a=LINKS[m.links.indexOf(l)][0];l.on=true}
- for(const k in m.arms)m.arms[k].forEach(c=>{scene.remove(c)});
+ m.parts.length=REST.length;
+ m.links.forEach((l,i)=>l.a=LINKS[i][0]);
+ for(const k in m.arms)m.arms[k].forEach(c=>scene.remove(c));
  m.arms={};
+ m.spots.forEach(c=>c.removeFromParent());m.spots=[];
  hands.forEach(h=>h.held=null);
 }
 [[-1.5,-1],[1.5,-1.5],[0,.2],[-3,-4],[3,-3]].forEach(([x,z])=>makeMonkey(x,z));
+function punch(h,m,i,dir){
+ m.idle=false;h.hit=performance.now();
+ m.parts.forEach((q,k)=>q.o.addScaledVector(dir,k==i?-.22:-.08).y-=.05);
+ const spot=new THREE.Mesh(new THREE.SphereGeometry(.07,7,5),mat(0xe59a9a));
+ spot.position.copy(pos).sub(m.parts[i].p).normalize().multiplyScalar(RAD[i]*.9).applyQuaternion(m.mesh[i].quaternion.clone().invert());
+ m.mesh[i].add(spot);m.spots.push(spot);
+ if(m.spots.length>8)m.spots.shift().removeFromParent();
+ for(let n=0;n<7;n++){
+  const c=add(new THREE.TetrahedronGeometry(.05),m.fur,...m.parts[i].p.toArray());
+  chips.push({c,life:1.5,v:V3(Math.random()-.5,Math.random(),Math.random()-.5).multiplyScalar(2.5)});
+ }
+}
 const button=add(new THREE.CylinderGeometry(.25,.25,.2,12),0xe0362c,1,1,1);
 add(new THREE.CylinderGeometry(.08,.08,.9,8),0x555555,1,.45,1);
 
@@ -198,6 +216,16 @@ function near(point,a){
 }
 function monkeyHand(h){
  const fresh=h.fist&&!h.was;h.was=h.fist;
+ const now=performance.now(),dt=Math.max(now-(h.t||now),1)/1000;h.t=now;
+ const step=h.last?h.p.clone().sub(h.last):V3(0,0,0);h.last=h.p.clone();
+ h.sp=(h.sp||0)*.7+step.length()/dt*.3;
+ if(h.fist&&!h.held&&h.sp>.9&&now-(h.hit||0)>450){
+  const a=aim(h);
+  for(const m of monkeys){
+   const i=m.parts.slice(0,3).findIndex(q=>near(q.p,a));
+   if(i>=0){punch(h,m,i,a.dir.clone().add(step.applyQuaternion(camera.quaternion).normalize()).normalize());return}
+  }
+ }
  if(h.held&&!h.fist)release(h);
  if(!fresh||h.held||h.grab)return;
  const a=aim(h);
@@ -218,24 +246,29 @@ function updateMonkeys(){
   h.held.v.multiplyScalar(.7).addScaledVector(t.clone().sub(q.p),.3);
   q.o.copy(q.p);q.p.copy(t);
  }
+ for(const c of [...chips]){
+  c.life-=.016;c.v.y-=.1;c.c.position.addScaledVector(c.v,.016);c.c.rotation.x+=.2;
+  if(c.c.position.y<.03){c.c.position.y=.03;c.v.set(0,0,0)}
+  if(c.life<0){scene.remove(c.c);chips.splice(chips.indexOf(c),1)}
+ }
  for(const m of monkeys){
   if(!m.idle){
-   for(const q of m.parts){
-    if(q.held)continue;
-    const v=q.p.clone().sub(q.o).multiplyScalar(.99);q.o.copy(q.p);q.p.add(v);q.p.y-=.006;
-    if(q.p.y<.1){q.p.y=.1;q.o.x+=(q.p.x-q.o.x)*.3;q.o.z+=(q.p.z-q.o.z)*.3}
-   }
-   for(let n=0;n<4;n++)for(const l of m.links){
-    if(!l.on)continue;
+   m.parts.forEach((q,i)=>{
+    if(q.held)return;
+    const v=q.p.clone().sub(q.o).multiplyScalar(.997).clampLength(0,.35);q.o.copy(q.p);q.p.add(v);q.p.y-=.007;
+    const floor=RAD[i]||.09;
+    if(q.p.y<floor){q.p.y=floor;q.o.y=floor+v.y*.45;q.o.x+=(q.p.x-q.o.x)*.15;q.o.z+=(q.p.z-q.o.z)*.15}
+   });
+   for(let n=0;n<3;n++)for(const l of m.links){
     const A=m.parts[l.a],B=m.parts[l.b],d=B.p.clone().sub(A.p),len=d.length()||.001;
     const wa=A.held?0:1,wb=B.held?0:1;if(!(wa+wb))continue;
     d.multiplyScalar((len-l.len)/len/(wa+wb));A.p.addScaledVector(d,wa);B.p.addScaledVector(d,-wb);
    }
    // rupere brat
-   m.links.forEach((l,i)=>{
-    if((i!=3&&i!=4)||m.arms[i]||m.parts[l.a].p.distanceTo(m.parts[l.b].p)<.75)return;
-    const p=m.parts[1].p.clone().lerp(m.parts[l.b].p,.2);
-    m.arms[i]=[0,1,2,3].map(()=>cyl(0xffcc33,.018));
+   [[2,3],[4,4]].forEach(([i,hand])=>{
+    if(m.arms[i]||m.parts[1].p.distanceTo(m.parts[hand].p)<.95)return;
+    const l=m.links[i],p=m.parts[1].p.clone().lerp(m.parts[l.b].p,.2);
+    m.arms[i]=[0,1,2,3].map(()=>cyl(0xd92b2b,.018));
     l.a=m.parts.push({p,o:p.clone(),held:false})-1;
    });
   }
