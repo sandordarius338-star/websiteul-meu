@@ -66,7 +66,7 @@ for(let i=0;i<150;i++){const a=rnd()*6.283,d=3+rnd()*42;add(new THREE.ConeGeomet
 
 const hands=[0,1].map(i=>{
  const g=new THREE.Group();
- const palm=new THREE.Mesh(new THREE.BoxGeometry(.2,.2,.12),mat(0x4a3b35));g.add(palm);
+ const palm=new THREE.Mesh(new THREE.BoxGeometry(.2,.2,.12),mat(0x2f6f73));g.add(palm);
  const part=(parent,y,len)=>{const p=new THREE.Group();p.position.y=y;parent.add(p);const m=new THREE.Mesh(new THREE.BoxGeometry(.042,len,.05),palm.material);m.position.y=len/2;p.add(m);return p};
  const fingers=[0,1,2,3].map(f=>{const base=part(g,.1,.075);base.position.x=-.075+f*.05;return[base,part(base,.075,.065)]});
  const side=i?-1:1,thumb=part(g,-.04,.11);thumb.position.x=side*.11;
@@ -146,9 +146,10 @@ function touching(w){
 
 const body=new THREE.Group();scene.add(body);
 const part=(geo,c,y,z)=>{const m=new THREE.Mesh(geo,mat(c));m.position.set(0,y,z);body.add(m);return m};
-part(new THREE.CylinderGeometry(.27,.2,.55,8),0x4a3b35,-.72,.18);
-part(new THREE.CylinderGeometry(.17,.14,.35,8),0x8a6f60,-.72,.06);
-const arms=hands.map(()=>add(new THREE.CylinderGeometry(.075,.095,1,6),0x4a3b35,0,0,0));
+part(new THREE.CylinderGeometry(.34,.2,.55,8),0x2f6f73,-.72,.18);
+part(new THREE.CylinderGeometry(.19,.13,.4,8),0xc98f65,-.72,.02);
+part(new THREE.TorusGeometry(.19,.05,6,14),0xff8a2a,-.45,.14).rotation.x=Math.PI/2;
+const arms=hands.map(()=>add(new THREE.CylinderGeometry(.075,.095,1,6),0x2f6f73,0,0,0));
 const yUp=new THREE.Vector3(0,1,0);
 function drawBody(heading){
  body.position.copy(pos);body.rotation.y=heading;body.updateMatrixWorld();camera.updateMatrixWorld();
@@ -170,14 +171,24 @@ const FUR=[0x4b5d8a,0x6b4a7a,0x3f6f5a,0x8a5a3a,0x55555f];
 const V3=(x,y,z)=>new THREE.Vector3(x,y,z),UP=V3(0,1,0);
 const cyl=(c,r)=>add(new THREE.CylinderGeometry(r,r,1,6),c,0,0,0);
 function stretch(m,a,b){const d=b.clone().sub(a),l=d.length();m.position.copy(a).addScaledVector(d,.5);m.scale.y=l;if(l)m.quaternion.setFromUnitVectors(UP,d.divideScalar(l))}
+function piece(parent,geo,c,x,y,z){const o=new THREE.Mesh(geo,mat(c));o.position.set(x,y,z);parent.add(o);return o}
 function makeMonkey(x,z){
  const m={x,z,fur:FUR[monkeys.length],parts:[],links:[],arms:{},spots:[]};
  const ball=(r,c)=>add(new THREE.SphereGeometry(r,10,8),c,0,0,0);
  m.mesh=REST.map((_,i)=>ball(RAD[i],m.fur));
- const face=(r,c,px,py,pz)=>{const f=new THREE.Mesh(new THREE.SphereGeometry(r,8,6),mat(c));f.position.set(px,py,pz);m.mesh[0].add(f)};
- face(.12,0xd9b99b,0,-.05,.12);face(.045,0xffffff,-.07,.06,.17);face(.045,0xffffff,.07,.06,.17);
- face(.022,0x111111,-.07,.06,.21);face(.022,0x111111,.07,.06,.21);
- face(.07,m.fur,-.19,.08,0);face(.07,m.fur,.19,.08,0);
+ const head=m.mesh[0],ch=m.mesh[1];
+ const orb=(p,r,c,x,y,z,sx=1,sy=1,sz=1)=>{const o=piece(p,new THREE.SphereGeometry(r,8,6),c,x,y,z);o.scale.set(sx,sy,sz)};
+ orb(head,.11,0xc98f65,0,-.07,.14,1.3,.8,.9); // bot lat
+ orb(head,.018,0x221510,-.04,-.05,.24);orb(head,.018,0x221510,.04,-.05,.24);
+ for(const k of[-1,1]){
+  orb(head,.035,0xffc933,k*.075,.04,.18);orb(head,.016,0x111111,k*.075,.04,.212);
+  piece(head,new THREE.BoxGeometry(.12,.035,.05),0x1d1714,k*.075,.1,.18).rotation.z=k*.35; // spranceana
+  orb(head,.06,0xc98f65,k*.2,0,0,.5,1,1); // ureche
+  orb(ch,.14,m.fur,k*.21,.1,0); // umar lat
+ }
+ for(let n=0;n<4;n++)piece(head,new THREE.ConeGeometry(.05,.16,5),0xff8a2a,0,.22-n*.025,.08-n*.08).rotation.x=-.25*n; // creasta
+ orb(ch,.19,0xc98f65,0,-.02,.13,1,1.1,.6);
+ piece(ch,new THREE.TorusGeometry(.17,.045,6,14),0xff8a2a,0,.2,0).rotation.x=Math.PI/2; // fular
  LINKS.forEach(([a,b,w])=>m.links.push({a,b,len:Math.hypot(REST[a][0]-REST[b][0],REST[a][1]-REST[b][1]),mesh:cyl(m.fur,w)}));
  monkeys.push(m);reset(m);
 }
@@ -273,7 +284,7 @@ function updateMonkeys(){
    });
   }
   m.parts.slice(0,7).forEach((q,i)=>m.mesh[i].position.copy(q.p));
-  const up=m.parts[0].p.clone().sub(m.parts[1].p).normalize();m.mesh[0].quaternion.setFromUnitVectors(UP,up);
+  const up=m.parts[0].p.clone().sub(m.parts[1].p).normalize();for(let n=0;n<3;n++)m.mesh[n].quaternion.setFromUnitVectors(UP,up);
   for(const l of m.links)stretch(l.mesh,m.parts[l.a].p,m.parts[l.b].p);
   for(const i in m.arms){
    const a=m.parts[1].p,b=m.parts[m.links[i].a].p,gap=a.distanceTo(b);
@@ -304,7 +315,7 @@ R.setAnimationLoop(now=>{
    a.rotation.x+=(-c*1.5-a.rotation.x)*.5;b.rotation.x+=(-c*1.7-b.rotation.x)*.5;
   });
   h.thumb.rotation.z+=(-h.side*(.9-h.curl[4]*2)-h.thumb.rotation.z)*.5;
-  h.m.color.set(h.grab||h.held?0xffd23f:can?0x55d66b:0x4a3b35);
+  h.m.color.set(h.grab||h.held?0xffd23f:can?0x55d66b:0x2f6f73);
   if(h.grab&&h.prev){
    const d=h.p.clone().sub(h.prev);
    turn+=d.x*1.1;
