@@ -80,10 +80,10 @@ const qScreen=new THREE.Quaternion(),qBack=new THREE.Quaternion(-Math.SQRT1_2,0,
 let px=null;
 addEventListener("pointerdown",e=>px=e.clientX);
 addEventListener("pointerup",()=>px=null);
-addEventListener("pointermove",e=>{if(px!=null&&!device){yaw+=(e.clientX-px)*.006;px=e.clientX}});
-function onTilt(e){if(e.alpha==null)return;device=e;if(startAlpha==null)startAlpha=e.alpha}
+addEventListener("pointermove",e=>{if(px!=null&&!device&&!pc){yaw+=(e.clientX-px)*.006;px=e.clientX}});
+function onTilt(e){if(pc||e.alpha==null)return;device=e;if(startAlpha==null)startAlpha=e.alpha}
 function look(){
- if(!device){camera.rotation.set(0,yaw,0);return}
+ if(!device){camera.rotation.set(pitch,yaw,0);return}
  const k=Math.PI/180,o=(screen.orientation?screen.orientation.angle:window.orientation||0)*k;
  eu.set(device.beta*k,(device.alpha-startAlpha)*k,-device.gamma*k,"YXZ");
  const q=new THREE.Quaternion().setFromEuler(eu).multiply(qBack).multiply(qScreen.setFromAxisAngle(zAxis,-o));
@@ -101,7 +101,40 @@ function draw(){
  });
 }
 
+// mod PC: mouse + taste
+const pc=!!window.matchMedia?.("(pointer: fine)").matches;
+let playing=false,pitch=0,lastHand=0;const down={},btn=[false,false];
+if(pc){
+ $("vr").style.display="none";$("cam").style.display="none";$("go").textContent="Joac\u0103 pe PC";
+ $("msg").textContent="PC: \u021bine click st\u00e2nga sau dreapta ca s\u0103 mi\u0219ti m\u00e2na. U = pumn. W / S = m\u00e2na \u00een fa\u021b\u0103 / spre tine. S\u0103ge\u021bi = camera.";
+ hands.forEach((h,i)=>h.p.set(i?.35:-.35,-.3,-.85));
+}
+function mouseHand(e){
+ const t=Math.tan(37.5*Math.PI/180),nx=e.clientX/innerWidth*2-1,ny=1-e.clientY/innerHeight*2;
+ btn.forEach((on,i)=>{if(on){const h=hands[i],d=-h.p.z;h.p.x=nx*t*camera.aspect*d;h.p.y=ny*t*d}});
+}
+addEventListener("mousedown",e=>{if(!playing||e.button==1)return;const i=e.button==2?1:0;btn[i]=true;lastHand=i;mouseHand(e)});
+addEventListener("mouseup",e=>{btn[e.button==2?1:0]=false});
+addEventListener("mousemove",e=>{if(playing)mouseHand(e)});
+addEventListener("contextmenu",e=>{if(pc)e.preventDefault()});
+addEventListener("keydown",e=>{if(!playing)return;down[e.code]=true;if(e.code.startsWith("Arrow"))e.preventDefault()});
+addEventListener("keyup",e=>{down[e.code]=false});
+addEventListener("blur",()=>{for(const k in down)down[k]=false;btn[0]=btn[1]=false});
+function pcInput(now,dt){
+ if(!playing)return;
+ yaw+=((down.ArrowLeft?1:0)-(down.ArrowRight?1:0))*2*dt;
+ pitch=THREE.MathUtils.clamp(pitch+((down.ArrowUp?1:0)-(down.ArrowDown?1:0))*1.5*dt,-1.3,1.3);
+ const depth=((down.KeyW?1:0)-(down.KeyS?1:0))*dt;
+ const none=!btn[0]&&!btn[1];
+ hands.forEach((h,i)=>{
+  const active=btn[i]||(none&&lastHand==i);
+  if(active)h.p.z=THREE.MathUtils.clamp(h.p.z-depth,-1.25,-.55);
+  h.seen=now;h.fist=!!down.KeyU&&active;h.curl=Array(5).fill(h.fist?1:0);
+ });
+}
+
 $("go").onclick=async()=>{
+ if(pc){playing=true;$("start").style.display="none";$("go").blur?.();return}
  $("go").disabled=true;$("msg").textContent="Se încarcă… (prima dată durează mai mult)";
  try{
   if(window.DeviceOrientationEvent?.requestPermission)await DeviceOrientationEvent.requestPermission().catch(()=>{});
@@ -387,7 +420,7 @@ refresh();
 let last=performance.now();
 R.setAnimationLoop(now=>{
  const dt=Math.min((now-last)/1000,.05)||.016;last=now;
- track(now);
+ if(pc)pcInput(now,dt);else track(now);
  look();
  const heading=new THREE.Euler().setFromQuaternion(camera.quaternion,"YXZ").y;
  const move=new THREE.Vector3();let count=0,turn=0;
@@ -406,7 +439,7 @@ R.setAnimationLoop(now=>{
   if(h.grab&&h.prev){
    const d=h.p.clone().sub(h.prev);
    turn+=d.x*1.1;
-   move.add(new THREE.Vector3(0,-d.y*2.4,d.z*7).applyAxisAngle(camera.up,heading));count++;
+   move.add(new THREE.Vector3(0,-d.y*2.4,-d.z*7).applyAxisAngle(camera.up,heading));count++;
   }
   h.prev=h.p.clone();
  }
