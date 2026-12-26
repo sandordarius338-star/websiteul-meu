@@ -217,7 +217,7 @@ function reset(m){
  m.spots.forEach(c=>c.removeFromParent());m.spots=[];
  hands.forEach(h=>h.held=null);
 }
-[[-1.5,-1],[1.5,-1.5],[0,.2],[-3,-4],[3,-3]].forEach(([x,z])=>makeMonkey(x,z));
+[[-1.5,-1],[1.5,-1.5],[-2.4,.6],[-3,-4],[3,-3]].forEach(([x,z])=>makeMonkey(x,z));
 function punch(h,m,i,dir){
  m.idle=false;h.hit=performance.now();
  m.parts.forEach((q,k)=>q.o.addScaledVector(dir,k==i?-.22:-.08).y-=.05);
@@ -242,6 +242,11 @@ function near(point,a){
 }
 function monkeyHand(h){
  const fresh=h.fist&&!h.was;h.was=h.fist;
+ if(fresh&&!h.held){
+  const a=aim(h),k=aimedKey(a);
+  if(k){k.act();refresh();return}
+  if(!seated&&near(new THREE.Vector3(0,.6,2.15),a)){seated=true;return}
+ }
  const now=performance.now(),dt=Math.max(now-(h.t||now),1)/1000;h.t=now;
  const step=h.last?h.p.clone().sub(h.last):V3(0,0,0);h.last=h.p.clone();
  h.sp=(h.sp||0)*.7+step.length()/dt*.3;
@@ -283,7 +288,7 @@ function updateMonkeys(){
     if(q.held)return;
     const v=q.p.clone().sub(q.o).multiplyScalar(.997).clampLength(0,.35);q.o.copy(q.p);q.p.add(v);q.p.y-=.007;
     const floor=RAD[i]||.09;
-    if(q.p.y<floor){q.p.y=floor;q.o.y=floor+v.y*.45;q.o.x+=(q.p.x-q.o.x)*.15;q.o.z+=(q.p.z-q.o.z)*.15}
+    if(q.p.y<floor){q.p.y=floor;q.o.y=floor+v.y*.2;q.o.x+=(q.p.x-q.o.x)*.15;q.o.z+=(q.p.z-q.o.z)*.15}
    });
    for(let n=0;n<3;n++)for(const l of m.links){
     const A=m.parts[l.a],B=m.parts[l.b],d=B.p.clone().sub(A.p),len=d.length()||.001;
@@ -318,6 +323,47 @@ function updateMonkeys(){
  }
 }
 
+// calculator, tastatura si scaun
+let seated=true,speedI=1,count=5,colorI=0,myColor=0x2f6f73,wasGrab=false;
+const SPEED=[.6,1,1.5],SNAME=["mică","normală","mare"],COLORS=[0x2f6f73,0x7a3fa0,0xb03a2e,0x2e5cb8,0x333333],CNAME=["turcoaz","mov","roșu","albastru","negru"];
+const SEAT=new THREE.Vector3(0,1.5,2);
+const cube=(w,h,d,c,x,y,z)=>add(new THREE.BoxGeometry(w,h,d),c,x,y,z);
+cube(1.3,.06,.6,0x8a5a3a,0,.85,.85);cube(.08,.85,.5,0x6b432b,-.6,.42,.85);cube(.08,.85,.5,0x6b432b,.6,.42,.85);
+cube(.1,.35,.08,0x333333,0,1.05,.62);cube(1.04,.58,.05,0x222222,0,1.47,.62);
+cube(.6,.1,.55,0xb03a2e,0,.55,2.15);cube(.6,.8,.08,0xb03a2e,0,.95,2.45);cube(.12,.5,.12,0x333333,0,.25,2.15);
+function panel(w,h,pw,ph){
+ const cv=document.createElement("canvas");cv.width=pw;cv.height=ph;
+ const tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
+ const o=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:tex}));scene.add(o);
+ return{o,write(lines,bg,fg,size){const c=cv.getContext("2d");c.fillStyle=bg;c.fillRect(0,0,pw,ph);c.fillStyle=fg;c.font="bold "+size+"px system-ui";c.textAlign="center";c.textBaseline="middle";lines.forEach((t,i)=>c.fillText(t,pw/2,ph*(i+.5)/lines.length));tex.needsUpdate=true}};
+}
+const monitor=panel(.98,.52,512,272);monitor.o.position.set(0,1.47,.65);
+function refresh(){
+ monitor.write(["CHEEZY APES","Efect: "+(cheese?"brânză":"sânge"),"Viteză: "+SNAME[speedI],"Maimuțe: "+count,"Culoarea ta: "+CNAME[colorI]],"#10251c","#7dff9b",34);
+}
+function paintMe(){
+ const next=COLORS[colorI];
+ [body,...arms.flat(),...hands.map(h=>h.g)].forEach(g=>g.traverse(o=>{if(o.material&&o.material.color.getHex()===myColor)o.material.color.set(next)}));
+ hands.forEach(h=>h.m.color.set(next));myColor=next;
+}
+function setCount(){monkeys.forEach((m,i)=>{reset(m);if(i>=count)m.parts.forEach(q=>{q.p.y-=50;q.o.y-=50})})}
+const KEYS=[["EFECT",()=>{document.getElementById("mode").onclick()}],["VITEZA",()=>speedI=(speedI+1)%3],["MAIMUTE",()=>{count=(count+1)%6;setCount()}],
+ ["CULOARE",()=>{colorI=(colorI+1)%COLORS.length;paintMe()}],["RESET",setCount],["RIDICA-TE",()=>{seated=false;pos.set(.9,1.5,2);vel.set(0,0,0)}]];
+const keys=KEYS.map(([name,act],i)=>{
+ const p=panel(.3,.15,200,100);p.o.position.set((i%3-1)*.35,i<3?1.13:.95,i<3?.96:1.08);p.o.rotation.x=-.6;
+ p.write([name],"#dddddd","#111111",32);return{p,act};
+});
+function aimedKey(a){
+ let best=null,bd=.14;
+ for(const k of keys){const v=k.p.o.position.clone().sub(pos),t=v.dot(a.dir);if(t<0||t>2)continue;const d=v.addScaledVector(a.dir,-t).length();if(d<bd){bd=d;best=k}}
+ return best;
+}
+function lightKeys(){
+ const on=hands.filter(h=>h.g.visible).map(h=>aimedKey(aim(h)));
+ keys.forEach(k=>k.p.o.material.color.set(on.includes(k)?0x66ff77:0xffffff));
+}
+refresh();
+
 let last=performance.now();
 R.setAnimationLoop(now=>{
  const dt=Math.min((now-last)/1000,.05)||.016;last=now;
@@ -330,13 +376,13 @@ R.setAnimationLoop(now=>{
   if(!vis){h.grab=false;h.prev=null;continue}
   h.g.position.copy(h.p);
   const can=touching(h.p.clone().applyQuaternion(camera.quaternion).add(pos));
-  monkeyHand(h);h.grab=!h.held&&h.fist&&(h.grab||can);
+  monkeyHand(h);h.grab=!seated&&!h.held&&h.fist&&(h.grab||can);
   h.fingers.forEach(([a,b],k)=>{
    const x=h.side>0?3-k:k,c=h.curl[x];
    a.rotation.x+=(-c*1.5-a.rotation.x)*.5;b.rotation.x+=(-c*1.7-b.rotation.x)*.5;
   });
   h.thumb.rotation.z+=(-h.side*(.9-h.curl[4]*2)-h.thumb.rotation.z)*.5;
-  h.m.color.set(h.grab||h.held?0xffd23f:can?0x55d66b:0x2f6f73);
+  h.m.color.set(h.grab||h.held?0xffd23f:can&&!seated?0x55d66b:myColor);
   if(h.grab&&h.prev){
    const d=h.p.clone().sub(h.prev);
    turn+=d.x*1.1;
@@ -344,13 +390,17 @@ R.setAnimationLoop(now=>{
   }
   h.prev=h.p.clone();
  }
+ move.multiplyScalar(SPEED[speedI]);
  if(hands.some(h=>h.grab)){
+  wasGrab=true;
   if(count){move.divideScalar(count);yaw+=turn/count;pos.add(move);vel.lerp(move.divideScalar(dt).multiplyScalar(1.2),.3)}
   else vel.set(0,0,0);
  }else{
+  if(wasGrab){wasGrab=false;if(vel.length()<3)vel.set(0,0,0);else vel.multiplyScalar(.65)}
   vel.y-=7*dt;vel.clampLength(0,9);pos.addScaledVector(vel,dt);
  }
- updateMonkeys();
+ updateMonkeys();lightKeys();
+ if(seated){pos.copy(SEAT);vel.set(0,0,0)}
  // coliziuni
  let onTop=1.5;
  for(const b of boxes){
